@@ -783,6 +783,11 @@ body.role-staff button[onclick*="nav('invoices'"] { display:none !important; }
         <div style="font-size:12px;color:#9ca3af">Supports PDF, JPG, PNG — Sysco, Costco, US Foods, local vendors</div>
         <input type="file" id="invoice-file-input" accept=".pdf,.jpg,.jpeg,.png,.webp" style="display:none" onchange="handleInvoiceFile(this.files[0])">
       </div>
+      <div style="text-align:center;margin-top:14px">
+        <button class="btn" onclick="if(requireAdmin())document.getElementById('drive-only-input').click()">📁 Save a stack to Google Drive only (not added to the app)</button>
+        <input type="file" id="drive-only-input" multiple accept=".pdf,.jpg,.jpeg,.png,.webp" style="display:none" onchange="driveOnlyFiles(this.files)">
+        <div id="drive-only-status" style="display:none;margin-top:10px;font-size:12px;color:#374151;text-align:left;max-width:640px;margin-left:auto;margin-right:auto;line-height:1.7"></div>
+      </div>
       <div id="invoice-parsing-status" style="display:none;text-align:center;padding:24px">
         <div id="invoice-spinner" style="font-size:28px;margin-bottom:12px">⏳</div>
         <div id="invoice-status-text" style="font-size:14px;font-weight:500;color:#374151">Reading invoice with Claude Vision…</div>
@@ -3653,6 +3658,92 @@ function sendScanToDrive(path, parsed) {
       else if (d && d.error) showSaveToast('Saved here, but not to Google Drive: ' + d.error, '#d97706');
     })
     .catch(function() {});
+}
+
+// Drive-only mode: reads each invoice's date, vendor and number with Claude, then files it in
+// Google Drive (Year > Month folder). Nothing is added to the app's invoices or prices.
+var driveOnlyBusy = false;
+function driveOnlyFiles(fileList) {
+  if (!requireAdmin() || driveOnlyBusy) return;
+  var files = Array.prototype.slice.call(fileList || []);
+  var input = document.getElementById('drive-only-input');
+  if (input) input.value = '';
+  if (!files.length) return;
+  var box = document.getElementById('drive-only-status');
+  box.style.display = 'block';
+  box.innerHTML = '';
+  var rows = files.map(function(f) {
+    var d = document.createElement('div');
+    d.textContent = '⏳ ' + f.name + ' — waiting';
+    box.appendChild(d);
+    return d;
+  });
+  driveOnlyBusy = true;
+  var done = 0, failed = 0;
+  var chain = Promise.resolve();
+  files.forEach(function(file, i) {
+    chain = chain.then(function() {
+      return driveOnlyOne(file, rows[i]).then(function() { done++; }).catch(function(e) {
+        failed++;
+        rows[i].textContent = '❌ ' + file.name + ' — ' + ((e && e.message) || e);
+        rows[i].style.color = '#dc2626';
+      });
+    });
+  });
+  chain.then(function() {
+    driveOnlyBusy = false;
+    showSaveToast(done + ' saved to Google Drive' + (failed ? ', ' + failed + ' failed' : ''), failed ? '#d97706' : '#16a34a');
+  });
+}
+
+function driveOnlyOne(file, row) {
+  var allowed = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
+  if (allowed.indexOf(file.type) < 0) return Promise.reject(new Error('not a PDF, JPG or PNG'));
+  if (file.size > 3.5 * 1024 * 1024) return Promise.reject(new Error('file is over 3.5MB'));
+  row.textContent = '🔄 ' + file.name + ' — reading the date…';
+  var path = 'invoice-' + Date.now() + String(Math.floor(100 + Math.random() * 900)) + '.' + invoiceFileExt(file.type);
+  var token = '';
+  return sb.auth.getSession().then(function(r) {
+    token = (r && r.data && r.data.session) ? r.data.session.access_token : '';
+    return new Promise(function(resolve, reject) {
+      var fr = new FileReader();
+      fr.onerror = function() { reject(new Error('could not read the file')); };
+      fr.onload = function(e) { resolve(e.target.result); };
+      fr.readAsDataURL(file);
+    });
+  }).then(function(dataUrl) {
+    return fetch('/api/parse-invoice', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({ base64Data: dataUrl.split(',')[1], mediaType: file.type, apiKey: localStorage.getItem('anthropic_key') || '' })
+    }).then(function(res) { return res.json().catch(function() { return {}; }); })
+      .then(function(parsed) {
+        if (!parsed || parsed.error) throw new Error('could not read the invoice' + (parsed && parsed.error ? ': ' + parsed.error : ''));
+        return sb.storage.from('invoices').upload(path, dataUrlToBlob(dataUrl, file.type), { contentType: file.type }).then(function(u) {
+          if (u.error) throw u.error;
+          return parsed;
+        });
+      });
+  }).then(function(parsed) {
+    row.textContent = '🔄 ' + file.name + ' — sending to Google Drive…';
+    var ext = invoiceFileExt(file.type);
+    var date = cleanInvoiceDate(parsed.invoice_date);
+    var base = [parsed.vendor_name, date, parsed.invoice_number].filter(Boolean).join(' ').replace(/[^A-Za-z0-9._ -]+/g, '_').trim();
+    var name = (base || 'Invoice') + ' (' + path.replace(/^invoice-|\.[a-z]+$/gi, '') + ').' + ext;
+    return fetch('/api/drive-upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({ path: path, name: name })
+    }).then(function(res) { return res.json(); }).then(function(d) {
+      sb.storage.from('invoices').remove([path]).catch(function() {});
+      if (!d || !d.ok) throw new Error((d && d.error) || 'Google Drive is not set up');
+      row.textContent = '✅ ' + file.name + ' → ' + (date ? date.slice(0, 7) : 'this month (no date found)') + ' folder' + (parsed.vendor_name ? ' (' + parsed.vendor_name + ')' : '');
+      row.style.color = '#16a34a';
+    }, function(e) {
+      sb.storage.from('invoices').remove([path]).catch(function() {});
+      throw e;
+    });
+  });
 }
 
 function findInvoice(id) { return invoiceHistory.find(function(i) { return i.id === id; }); }
