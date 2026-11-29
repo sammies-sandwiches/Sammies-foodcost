@@ -37,6 +37,10 @@ module.exports = async function handler(req, res) {
     if (!/^invoice-\d+\.(pdf|jpg|jpeg|png|webp)$/i.test(path)) { res.status(400).json({ error: 'Unexpected file name.' }); return; }
     const name = String(body.name || path).replace(/[^A-Za-z0-9._ \-]+/g, '_').slice(0, 120) || path;
 
+    // Which year's folder: the invoice date in the file name if there is one, otherwise this year
+    const ym = name.match(/\b(20\d\d)-\d\d-\d\d\b/);
+    const year = ym ? parseInt(ym[1], 10) : new Date().getFullYear();
+
     const fileRes = await fetch(sbUrl + '/storage/v1/object/public/invoices/' + encodeURIComponent(path));
     if (!fileRes.ok) { res.status(502).json({ error: 'Could not read the scan from storage.' }); return; }
     const buf = Buffer.from(await fileRes.arrayBuffer());
@@ -45,7 +49,7 @@ module.exports = async function handler(req, res) {
     const out = await fetch(hook, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ secret: secret, name: name, mimeType: mimeType, data: buf.toString('base64') }),
+      body: JSON.stringify({ secret: secret, name: name, year: year, mimeType: mimeType, data: buf.toString('base64') }),
       redirect: 'follow'
     });
     const text = await out.text();
