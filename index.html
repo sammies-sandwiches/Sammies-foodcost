@@ -3627,10 +3627,32 @@ function saveScannedInvoice(parsed, originalName) {
       currentInvoiceRowId = res.data && res.data[0] ? res.data[0].id : null;
       updateViewScanButton();
       queueInvoiceSave();
+      sendScanToDrive(path, parsed);
       showSaveToast(dupe ? 'Scan saved. Note: an invoice with this number was already saved.' : 'Scan saved. View or download it any time from Invoice history.', dupe ? '#d97706' : '#16a34a');
       initInvoicePage();
     })
     .catch(function(e) { showSaveToast('Could not save the scan: ' + ((e && e.message) || e), '#dc2626'); });
+}
+
+// Also copies the scan into the Google Drive folder (does nothing until Drive is set up in Vercel)
+function sendScanToDrive(path, parsed) {
+  if (!sb) return;
+  var ext = (path.split('.').pop() || 'jpg').toLowerCase();
+  var base = [parsed.vendor_name, cleanInvoiceDate(parsed.invoice_date), parsed.invoice_number].filter(Boolean).join(' ').replace(/[^A-Za-z0-9._ -]+/g, '_').trim();
+  var name = (base || 'Invoice') + ' (' + path.replace(/^invoice-|\.[a-z]+$/gi, '') + ').' + ext;
+  sb.auth.getSession().then(function(r) {
+    var token = (r && r.data && r.data.session) ? r.data.session.access_token : '';
+    return fetch('/api/drive-upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+      body: JSON.stringify({ path: path, name: name })
+    });
+  }).then(function(res) { return res.json(); })
+    .then(function(d) {
+      if (d && d.ok) showSaveToast('Also saved to Google Drive ✓', '#16a34a');
+      else if (d && d.error) showSaveToast('Saved here, but not to Google Drive: ' + d.error, '#d97706');
+    })
+    .catch(function() {});
 }
 
 function findInvoice(id) { return invoiceHistory.find(function(i) { return i.id === id; }); }
