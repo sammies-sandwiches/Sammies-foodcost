@@ -94,6 +94,40 @@
     #print-checklist{display:block!important}
     body{overflow:visible}
   }
+/* Phone layout: menu becomes a bar at the top, pages stack in one column, tables scroll sideways */
+@media (max-width:768px){
+  #app-shell{flex-direction:column!important;height:100vh!important;height:100dvh!important}
+  #sidebar{width:100%;min-width:0;height:auto;flex-direction:row;flex-wrap:wrap;align-items:center;align-content:flex-start;flex-shrink:0}
+  .logo{padding:10px 14px;border-bottom:none}
+  .logo-name{font-size:16px}
+  .logo-sub{display:none}
+  nav{order:3;width:100%;flex:none;display:flex;gap:4px;overflow-x:auto;padding:4px 8px 8px;border-top:1px solid #1e293b}
+  .nav-btn{width:auto;white-space:nowrap;margin:0;padding:9px 13px;flex-shrink:0}
+  .sidebar-footer{margin-left:auto;padding:8px 14px;border-top:none;display:flex;align-items:center;gap:10px}
+  .sidebar-footer .lbl,.sidebar-footer .val,.sidebar-footer .sync,#user-email{display:none}
+  #user-role{margin:0!important}
+  #logout-btn{width:auto!important;margin:0!important;padding:6px 12px!important}
+  #main{height:auto!important;flex:1;min-height:0;padding:14px 12px 28px!important}
+  .page-title{font-size:18px}
+  .card-pad{padding:14px}
+  .stats-3,.stats-4{grid-template-columns:repeat(2,1fr)}
+  .stat-val{font-size:20px}
+  .recipe-grid,.two-col{grid-template-columns:1fr}
+  [style*="grid-template-columns:1fr 1fr"],[style*="grid-template-columns:repeat(4,1fr)"],[style*="grid-template-columns:1fr 1fr 1fr"]{grid-template-columns:1fr!important}
+  .target-grid{grid-template-columns:1fr}
+  table{display:block;overflow-x:auto;white-space:nowrap;-webkit-overflow-scrolling:touch}
+  .view>div[style*="justify-content:space-between"]{flex-wrap:wrap;gap:10px}
+  nav::-webkit-scrollbar{display:none}
+  nav{scrollbar-width:none}
+  td,th{padding:9px 7px}
+  #view-ingredients th:first-child,#view-ingredients td:first-child,#view-ingredients th:nth-child(3),#view-ingredients td:nth-child(3),#view-ingredients th:nth-child(4),#view-ingredients td:nth-child(4){display:none}
+  .btn{padding:11px 16px}
+  .fchip{padding:7px 13px}
+  input,select,textarea,.form-input,.form-select,.search-input{font-size:16px!important}
+  #invoice-dropzone{padding:24px 14px!important}
+  #edit-overlay>div,#delete-ing-modal>div,#delete-confirm-modal>div,#inapp-settings-modal>div{width:calc(100% - 16px)!important;max-width:none!important;max-height:92vh;overflow-y:auto}
+  #edit-overlay,#delete-ing-modal,#delete-confirm-modal,#inapp-settings-modal{padding:8px!important}
+}
 /* Staff accounts are view-only: hide the buttons that change data (the database blocks the changes as well) */
 body.role-staff button[onclick*="showBuilder("],
 body.role-staff button[onclick*="toggleRecipeEdit("],
